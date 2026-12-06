@@ -32,6 +32,8 @@ ACTION_LABELS: dict[str, str] = {
     "update_showcase": "ตั้งค่ารูปแบบหน้าแสดงกล้องและช่องจอดจริง",
     "update_alert_mail": "ตั้งค่าอีเมลแจ้งเตือน",
     "test_alert_mail": "ทดสอบอีเมลแจ้งเตือน",
+    "update_chat_alert": "ตั้งค่าแจ้งเตือน LINE / Telegram",
+    "test_chat_alert": "ทดสอบแจ้งเตือน LINE / Telegram",
     "create_site": "เพิ่มสถานที่",
     "update_site": "แก้ไขสถานที่",
     "delete_site": "ลบสถานที่",

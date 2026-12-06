@@ -16,6 +16,9 @@ from core.db import get_db
 from core.models import Alert, AuditLog, Camera
 from web.deps import CurrentUser, get_current_user, require_permission, verify_csrf
 
+# อ่านรายการแจ้งเตือนได้เฉพาะผู้ที่เห็นเมนูการแจ้งเตือน (สิทธิ์เดียวกับปุ่ม "รับทราบ")
+ALERT_PERMS = ("alerts", "override", "cameras")
+
 router = APIRouter(prefix="/api/admin", tags=["health"])
 
 
@@ -151,7 +154,7 @@ def get_server_stats(db: Session = Depends(get_db), _user: CurrentUser = Depends
 def list_alerts(
     include_resolved: bool = False,
     db: Session = Depends(get_db),
-    user: CurrentUser = Depends(get_current_user),
+    user: CurrentUser = Depends(require_permission(*ALERT_PERMS)),
 ):
     query = select(Alert).order_by(Alert.created_at.desc())
     if not include_resolved:
@@ -162,7 +165,7 @@ def list_alerts(
 
 
 @router.get("/alerts/summary", response_model=AlertSummaryOut)
-def alerts_summary(db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+def alerts_summary(db: Session = Depends(get_db), user: CurrentUser = Depends(require_permission(*ALERT_PERMS))):
     """ตัวเลขสำหรับกระดิ่งแจ้งเตือนที่หัวเว็บ (เรียกทุก 1 นาที จึงไม่วัด CPU ที่ใช้เวลานาน)"""
     open_alerts = _visible_alerts(db, user, db.scalars(select(Alert).where(Alert.resolved_at.is_(None))).all())
     try:

@@ -342,6 +342,9 @@ class Alert(Base):
     # อีเมลแจ้งเตือน (core/alert_mail.py): เวลาที่ส่งอีเมล "แจ้งเตือนใหม่" และ "กลับมาปกติ" ไปแล้ว
     emailed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     resolved_emailed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # แจ้งเตือน LINE / Telegram (core/chat_alert.py): เวลาที่ส่ง "แจ้งเตือนใหม่" และ "กลับมาปกติ" ไปแล้ว
+    chat_sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    chat_resolved_sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class ValidationJobStatus(str, enum.Enum):

@@ -12,6 +12,7 @@
       <button type="button" role="tab" :class="tab === 'system' && 'active'" :aria-selected="tab === 'system'" @click="go('system')"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>ระบบและการแสดงผล</button>
       <button type="button" role="tab" :class="tab === 'counting' && 'active'" :aria-selected="tab === 'counting'" @click="go('counting')"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>การนับช่องจอด</button>
       <button type="button" role="tab" :class="tab === 'mail' && 'active'" :aria-selected="tab === 'mail'" @click="go('mail')"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>อีเมลและลิงก์คำเชิญ</button>
+      <button type="button" role="tab" :class="tab === 'chat' && 'active'" :aria-selected="tab === 'chat'" @click="go('chat')"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>LINE / Telegram</button>
       <button type="button" role="tab" :class="tab === 'security' && 'active'" :aria-selected="tab === 'security'" @click="go('security')"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>ความปลอดภัย</button>
       <button type="button" role="tab" :class="tab === 'backup' && 'active'" :aria-selected="tab === 'backup'" @click="go('backup')"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>สำรองข้อมูล</button>
     </div>
@@ -269,6 +270,163 @@
       </template>
     </div>
 
+
+    <!-- ================= แจ้งเตือน LINE / Telegram (core/chat_alert.py) ================= -->
+    <template x-if="tab === 'chat' && chat">
+    <div>
+      <div class="card chat-card">
+        <div class="chat-head">
+          <div>
+            <h2 class="card-title" style="margin:0;"><svg class="title-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>ช่องทางแจ้งเตือน — LINE / Telegram</h2>
+            <p class="muted chat-sub" title="LINE นับข้อความตามจำนวนสมาชิกในกลุ่ม (กลุ่ม 15 คน ส่ง 1 ครั้ง = 15 ข้อความ) · Telegram ฟรีไม่จำกัด — เลือกส่งเรื่องด่วนทาง LINE ที่เหลือทาง Telegram">LINE นับข้อความตามจำนวนสมาชิกในกลุ่ม (กลุ่ม 15 คน ส่ง 1 ครั้ง = 15 ข้อความ) · Telegram ฟรีไม่จำกัด — เลือกส่งเรื่องด่วนทาง LINE ที่เหลือทาง Telegram</p>
+          </div>
+          <div class="chat-actions">
+            <button class="btn-secondary" @click="chatQuota()" :disabled="chatBusy || !chat.line.has_token" title="อ่านโควตาข้อความ LINE เดือนนี้จาก LINE">⟳ อ่านโควตาตอนนี้</button>
+            <button @click="saveChat()" :disabled="chatBusy" x-text="chatBusy ? 'กำลังบันทึก...' : 'บันทึก'"></button>
+          </div>
+        </div>
+        <label class="check-line chat-master"><input type="checkbox" x-model="chat.enabled"> <b>เปิดแจ้งเตือนทาง LINE / Telegram</b>
+          <span class="muted" x-text="chatReadyText()"></span></label>
+        <p class="notice ok" x-show="chatMsg" x-text="chatMsg" style="margin:0.5rem 0 0;"></p>
+        <p class="notice warn" x-show="chatErr" x-text="chatErr" style="margin:0.5rem 0 0;"></p>
+
+        <div class="chat-top">
+          <div class="chat-box">
+            <div class="chat-box-head"><b>โควตาข้อความ LINE เดือนนี้</b>
+              <span class="muted" x-show="chat.status.read_at" x-text="'อ่านเมื่อ ' + fmtIso(chat.status.read_at)"></span></div>
+            <template x-if="chat.status.read_at">
+              <div>
+                <div class="quota-row">
+                  <div><span class="quota-num" x-text="chat.status.used ?? 0"></span>
+                    <span class="muted" x-text="chat.status.limit ? '/ ' + chat.status.limit + ' ข้อความ' : '/ ไม่จำกัด'"></span></div>
+                  <span class="quota-pill" :class="quotaLevel()" x-show="chat.status.pct !== null" x-text="chat.status.pct + '%'"></span>
+                </div>
+                <div class="quota-bar"><i :class="quotaLevel()" :style="'width:' + Math.min(100, chat.status.pct || 0) + '%'"></i></div>
+              </div>
+            </template>
+            <p class="muted" x-show="!chat.status.read_at" style="margin:0.4rem 0;">ยังไม่ได้อ่านโควตา — ใส่ Channel access token ของ LINE กดบันทึก แล้วกด "อ่านโควตาตอนนี้"</p>
+            <p class="hint" style="margin:0.5rem 0 0;">ระบบส่งไปแล้วเดือนนี้ (ประมาณการตามสมาชิกกลุ่ม<span x-show="chat.status.members" x-text="' ' + chat.status.members + ' คน'"></span>):
+              <b x-text="chat.usage.line_total"></b> ข้อความ · เดือนก่อน <span x-text="chat.usage.prev_line_total"></span>
+              · ถ้าใช้ LINE OA ร่วมกับโปรแกรมอื่น ตัวเลขโควตาจะรวมของทุกโปรแกรม</p>
+          </div>
+          <div class="chat-box">
+            <label class="check-line"><input type="checkbox" x-model="chat.fallback"> <b>LINE เต็มโควตา → ส่งทาง Telegram แทน</b></label>
+            <p class="hint" style="margin:0 0 0.5rem 1.6rem;">ต้องเปิด Telegram และใส่ Chat ID ก่อน (ด้านล่าง)</p>
+            <div class="form-grid">
+              <div><label for="ch-warn">เตือนเมื่อใช้โควตาถึง (%)</label>
+                <input id="ch-warn" type="number" min="1" max="100" x-model.number="chat.warn_pct"></div>
+              <div><label for="ch-delay">ส่งเมื่อปัญหาค้างเกิน (นาที)</label>
+                <input id="ch-delay" type="number" min="0" max="120" x-model.number="chat.delay_min"></div>
+            </div>
+            <label for="ch-warn-mail">อีเมลรับคำเตือนโควตา</label>
+            <textarea id="ch-warn-mail" rows="2" x-model="chat.warn_emails" placeholder="1 บรรทัดต่อ 1 อีเมล" style="width:100%;"></textarea>
+            <p class="hint" style="margin:0;">คั่นด้วย , หรือขึ้นบรรทัดใหม่ · ส่ง Telegram ด้วยเสมอ (ถ้าเปิด)<span x-show="!chat.smtp_ready"> · ยังไม่ได้ตั้งการส่งอีเมล (แท็บอีเมล)</span></p>
+          </div>
+        </div>
+
+        <div class="chat-routes-head">
+          <b>ช่องทางตามประเภทการแจ้งเตือน</b>
+          <button type="button" class="chip" @click="routePreset('recommended')">ใช้ค่าแนะนำ (LINE เฉพาะเรื่องด่วน)</button>
+          <button type="button" class="chip" @click="routePreset('all')">ทุกประเภท LINE + Telegram (แบบเดิม)</button>
+        </div>
+        <div class="table-scroll"><table class="data-table stack-table chat-routes">
+          <thead><tr><th>ประเภท</th><th>ส่งทาง</th><th class="num">LINE นับ (เดือนนี้)</th><th class="num">เดือนก่อน</th><th class="num">Telegram (เดือนนี้)</th></tr></thead>
+          <tbody>
+            <template x-for="(label, key) in chat.kind_labels" :key="key">
+              <tr>
+                <td data-label="ประเภท" x-text="label"></td>
+                <td data-label="ส่งทาง">
+                  <div class="seg" role="radiogroup" :aria-label="label">
+                    <template x-for="opt in routeOpts" :key="opt[0]">
+                      <button type="button" role="radio" :aria-checked="chat.routes[key] === opt[0]" :class="chat.routes[key] === opt[0] && 'on'" @click="chat.routes[key] = opt[0]" x-text="opt[1]"></button>
+                    </template>
+                  </div>
+                </td>
+                <td data-label="LINE (เดือนนี้)" class="num" x-text="chat.usage.line[key] ?? '—'"></td>
+                <td data-label="เดือนก่อน" class="num" x-text="chat.usage.prev_line[key] ?? '—'"></td>
+                <td data-label="Telegram (เดือนนี้)" class="num" x-text="chat.usage.telegram[key] ?? '—'"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table></div>
+        <p class="hint">"เรื่องด่วน" = กล้องขาดการเชื่อมต่อ และรถจอดในเขตห้ามจอด (เจ้าหน้าที่ต้องไปหน้างาน) · หลายเรื่องในเวลาใกล้กันรวมเป็นข้อความเดียว · เรื่องที่เจ้าหน้าที่กด "รับทราบ" เองไม่ส่ง "กลับมาปกติ"</p>
+      </div>
+
+      <div class="chat-two">
+        <div class="card">
+          <h3 style="margin-top:0;"><span class="dot-line"></span> LINE (Messaging API)</h3>
+          <label class="check-line"><input type="checkbox" x-model="chat.line.enabled"> เปิดส่งทาง LINE</label>
+          <label for="ln-token">Channel access token (long-lived)</label>
+          <input id="ln-token" type="password" x-model="lineToken" autocomplete="new-password" :placeholder="chat.line.has_token ? '•••••••• (บันทึกไว้แล้ว)' : 'วางจาก LINE Developers'">
+          <p class="hint" x-show="chat.line.has_token"><a href="#" @click.prevent="lineClearToken = !lineClearToken" x-text="lineClearToken ? 'ยกเลิกการลบ Token' : 'ลบ Token ที่บันทึกไว้'"></a></p>
+          <label for="ln-to">ส่งถึง (Group ID / User ID)</label>
+          <input id="ln-to" type="text" x-model="chat.line.to" placeholder="C… (กลุ่ม) หรือ U… (บุคคล)" style="font-family:ui-monospace,Consolas,monospace;">
+          <template x-if="chat.line_seen.length">
+            <div class="seen-list">
+              <span class="hint" style="margin:0;">ID ที่บอทเห็นล่าสุด (กดเพื่อใช้):</span>
+              <template x-for="it in chat.line_seen" :key="it.id">
+                <button type="button" class="chip" @click="chat.line.to = it.id" :title="it.id" x-text="(it.type === 'group' ? 'กลุ่ม ' : it.type === 'room' ? 'ห้อง ' : 'บุคคล ') + it.id.slice(0, 7) + '…'"></button>
+              </template>
+            </div>
+          </template>
+          <label for="ln-secret">Channel secret (ใช้หา Group ID อัตโนมัติ)</label>
+          <input id="ln-secret" type="password" x-model="lineSecret" autocomplete="new-password" :placeholder="chat.line.has_secret ? '•••••••• (บันทึกไว้แล้ว)' : 'ไม่บังคับ'">
+          <p class="hint" x-show="chat.line.has_secret"><a href="#" @click.prevent="lineClearSecret = !lineClearSecret" x-text="lineClearSecret ? 'ยกเลิกการลบ secret' : 'ลบ secret ที่บันทึกไว้'"></a></p>
+          <div class="chat-btns">
+            <button class="btn-secondary" @click="chatTest('line')" :disabled="chatBusy || !chat.line.has_token || !chat.line.to">ส่งข้อความทดสอบ LINE</button>
+          </div>
+          <details class="howto">
+            <summary>วิธีตั้งค่า LINE (ทำครั้งเดียว)</summary>
+            <ol>
+              <li>เข้า <b>developers.line.biz</b> → เลือก Provider → สร้าง <b>Messaging API channel</b> (หรือใช้ LINE OA เดิม)</li>
+              <li>แท็บ <b>Messaging API</b> → ปุ่ม <b>Issue</b> ที่ Channel access token → คัดลอกมาวางช่องด้านบน</li>
+              <li>หา Group ID แบบอัตโนมัติ: แท็บ <b>Basic settings</b> → คัดลอก <b>Channel secret</b> มาวาง → กดบันทึก
+                → แท็บ Messaging API ตั้ง <b>Webhook URL</b> = <code x-text="chat.webhook_url || '(ตั้ง URL ของระบบในแท็บอีเมลก่อน)'"></code> เปิด <b>Use webhook</b></li>
+              <li>ใน LINE OA Manager เปิด <b>อนุญาตให้บอทเข้าร่วมกลุ่มแชท</b> → เชิญบอทเข้ากลุ่ม → พิมพ์ข้อความในกลุ่ม 1 ครั้ง → กลับมากด F5 หน้านี้ ID จะขึ้นให้กดเลือก</li>
+              <li>ถ้าใช้ LINE OA ตัวเดียวกับ CCTV Manager: ไม่ต้องเปลี่ยน Webhook — คัดลอก Group ID จาก CCTV Manager มาใส่ได้เลย</li>
+            </ol>
+          </details>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0;"><span class="dot-tg"></span> Telegram (Bot)</h3>
+          <label class="check-line"><input type="checkbox" x-model="chat.telegram.enabled"> เปิดส่งทาง Telegram</label>
+          <label for="tg-token">Bot token</label>
+          <input id="tg-token" type="password" x-model="tgToken" autocomplete="new-password" :placeholder="chat.telegram.has_token ? '•••••••• (บันทึกไว้แล้ว)' : 'จาก @BotFather เช่น 123456:ABC…'">
+          <p class="hint" x-show="chat.telegram.has_token"><a href="#" @click.prevent="tgClearToken = !tgClearToken" x-text="tgClearToken ? 'ยกเลิกการลบ Token' : 'ลบ Token ที่บันทึกไว้'"></a></p>
+          <label for="tg-chat">Chat ID</label>
+          <div class="link-box">
+            <input id="tg-chat" type="text" x-model="chat.telegram.chat_id" placeholder="-100… (กลุ่ม)">
+            <button class="btn-secondary" @click="findTgChats()" :disabled="chatBusy || !chat.telegram.has_token">ค้นหา Chat ID</button>
+          </div>
+          <template x-if="tgChats.length">
+            <div class="seen-list">
+              <span class="hint" style="margin:0;">แชตที่บอทเห็นล่าสุด (กดเพื่อใช้):</span>
+              <template x-for="c in tgChats" :key="c.id">
+                <button type="button" class="chip" @click="chat.telegram.chat_id = c.id" x-text="(c.name || c.type) + ' · ' + c.id"></button>
+              </template>
+            </div>
+          </template>
+          <div class="chat-btns">
+            <button class="btn-secondary" @click="chatTest('telegram')" :disabled="chatBusy || !chat.telegram.has_token || !chat.telegram.chat_id">ส่งข้อความทดสอบ Telegram</button>
+          </div>
+          <details class="howto">
+            <summary>วิธีตั้งค่า Telegram (ทำครั้งเดียว)</summary>
+            <ol>
+              <li>ใน Telegram คุยกับ <b>@BotFather</b> → พิมพ์ <code>/newbot</code> → ตั้งชื่อบอท → ได้ <b>Bot token</b> มาวางช่องด้านบน → กดบันทึก</li>
+              <li>เพิ่มบอทเข้ากลุ่มเจ้าหน้าที่ → พิมพ์ข้อความในกลุ่ม 1 ครั้ง</li>
+              <li>กด <b>ค้นหา Chat ID</b> → กดเลือกกลุ่ม → กดบันทึก → กด "ส่งข้อความทดสอบ Telegram"</li>
+              <li>Token เป็นความลับ ห้ามส่งในแชต / LINE ถ้าหลุดให้กด <code>/revoke</code> ที่ @BotFather แล้วใส่ Token ใหม่</li>
+            </ol>
+          </details>
+        </div>
+      </div>
+      <div class="chat-save-bottom">
+        <button @click="saveChat()" :disabled="chatBusy" x-text="chatBusy ? 'กำลังบันทึก...' : 'บันทึกการตั้งค่า LINE / Telegram'"></button>
+      </div>
+    </div>
+    </template>
+
     <div class="card" x-show="tab === 'security'" style="margin-bottom:1rem;">
       <h2 style="margin-top:0;">ตรวจความปลอดภัยของระบบ</h2>
       <p class="muted" style="margin-top:0;">ตรวจจากค่าที่ระบบใช้งานอยู่จริงตอนนี้ — ใช้ประกอบการตรวจรับได้</p>
@@ -433,6 +591,57 @@
         } catch (e) { this.amError = e.message; } finally { this.amBusy = false; }
       },
 
+
+      // แจ้งเตือน LINE / Telegram
+      chat: null, chatBusy: false, chatMsg: "", chatErr: "", tgChats: [],
+      lineToken: "", lineSecret: "", tgToken: "", lineClearToken: false, lineClearSecret: false, tgClearToken: false,
+      routeOpts: [["both", "LINE + Telegram"], ["line", "LINE อย่างเดียว"], ["telegram", "Telegram อย่างเดียว"], ["off", "ไม่ส่ง"]],
+      async loadChat() { this.chat = await apiJson("/api/admin/settings/chat-alert"); },
+      chatReadyText() {
+        const c = this.chat; const on = [];
+        if (c.line_ready) on.push("LINE พร้อม"); if (c.telegram_ready) on.push("Telegram พร้อม");
+        return on.length ? "· " + on.join(" · ") : "· ยังไม่มีช่องทางที่พร้อมส่ง (ใส่ Token + ผู้รับ ด้านล่าง)";
+      },
+      quotaLevel() { const p = this.chat.status.pct || 0; return p >= 90 ? "lv-red" : p >= this.chat.warn_pct ? "lv-amber" : "lv-green"; },
+      fmtIso(iso) {
+        const t = new Date(iso + "Z");
+        return t.toLocaleString("th-TH", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" });
+      },
+      routePreset(name) { this.chat.routes = name === "recommended" ? { ...this.chat.recommended } : Object.fromEntries(Object.keys(this.chat.kind_labels).map((k) => [k, "both"])); },
+      async saveChat() {
+        this.chatBusy = true; this.chatMsg = ""; this.chatErr = "";
+        const c = this.chat;
+        const body = {
+          enabled: c.enabled, delay_min: c.delay_min, routes: c.routes, fallback: c.fallback, warn_pct: c.warn_pct, warn_emails: c.warn_emails,
+          line: { enabled: c.line.enabled, to: c.line.to, token: this.lineToken || null, clear_token: this.lineClearToken, secret: this.lineSecret || null, clear_secret: this.lineClearSecret },
+          telegram: { enabled: c.telegram.enabled, chat_id: c.telegram.chat_id, token: this.tgToken || null, clear_token: this.tgClearToken },
+        };
+        try {
+          this.chat = await apiJson("/api/admin/settings/chat-alert", { method: "PUT", body: JSON.stringify(body) });
+          this.lineToken = this.lineSecret = this.tgToken = ""; this.lineClearToken = this.lineClearSecret = this.tgClearToken = false;
+          this.chatMsg = "บันทึกแล้ว " + this.chatReadyText().replace("· ", "— ");
+        } catch (e) { this.chatErr = "บันทึกไม่สำเร็จ: " + e.message; } finally { this.chatBusy = false; }
+      },
+      async chatQuota() {
+        this.chatBusy = true; this.chatMsg = ""; this.chatErr = "";
+        try { this.chat = await apiJson("/api/admin/settings/chat-alert/quota", { method: "POST" }); this.chatMsg = "อ่านโควตา LINE แล้ว"; }
+        catch (e) { this.chatErr = e.message; } finally { this.chatBusy = false; }
+      },
+      async chatTest(channel) {
+        this.chatBusy = true; this.chatMsg = ""; this.chatErr = "";
+        try {
+          await apiJson("/api/admin/settings/chat-alert/test", { method: "POST", body: JSON.stringify({ channel }) });
+          this.chatMsg = `ส่งข้อความทดสอบทาง ${channel === "line" ? "LINE" : "Telegram"} แล้ว ตรวจในกลุ่ม`;
+        } catch (e) { this.chatErr = e.message; } finally { this.chatBusy = false; }
+      },
+      async findTgChats() {
+        this.chatBusy = true; this.chatMsg = ""; this.chatErr = "";
+        try {
+          this.tgChats = (await apiJson("/api/admin/settings/chat-alert/telegram-chats", { method: "POST" })).chats;
+          if (!this.tgChats.length) this.chatErr = "ยังไม่พบแชต — เพิ่มบอทเข้ากลุ่ม แล้วพิมพ์ข้อความในกลุ่ม 1 ครั้ง จากนั้นกดค้นหาอีกครั้ง";
+        } catch (e) { this.chatErr = e.message; } finally { this.chatBusy = false; }
+      },
+
       // รูปแบบหน้าแสดงกล้องและช่องจอดจริง
       showcase: null, showcaseBusy: false, showcaseMsg: "",
       async loadShowcase() { this.showcase = await apiJson("/api/admin/settings/showcase"); },
@@ -484,7 +693,8 @@
         if (location.hash === "#security") this.tab = "security";
         if (location.hash === "#backup") this.tab = "backup";
         if (location.hash === "#counting") this.tab = "counting";
-        await Promise.all([this.loadSystem(), this.load(), this.loadMail(), this.loadChecks(), this.loadBackup(), this.loadCounting(), this.loadAlertMail(), this.loadShowcase()]);
+        if (location.hash === "#chat") this.tab = "chat";
+        await Promise.all([this.loadSystem(), this.load(), this.loadMail(), this.loadChecks(), this.loadBackup(), this.loadCounting(), this.loadAlertMail(), this.loadShowcase(), this.loadChat()]);
       },
 
       // ---------- ระบบและการแสดงผล ----------

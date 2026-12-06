@@ -11,10 +11,12 @@ from web.routers import (
     auth,
     calibration,
     cameras,
+    chat_alert,
     cctv,
     showcase,
     export,
     health,
+    line_webhook,
     sites,
     live,
     override,
@@ -45,6 +47,8 @@ app.include_router(export.router)
 app.include_router(validation.router)
 app.include_router(calibration.router)
 app.include_router(settings.router)
+app.include_router(chat_alert.router)
+app.include_router(line_webhook.router)
 app.include_router(users.admin_router)
 app.include_router(users.public_router)
 app.include_router(users.page_router)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from html import escape as html_escape
 from datetime import datetime, timedelta
 
 import cv2
@@ -41,6 +42,7 @@ from core.app_settings import load_health
 from worker.health import detect_camera_moved, is_health_check_due, raise_alert, resolve_alerts
 from worker.no_parking import clear_no_parking, process_no_parking
 from core.alert_mail import process_alert_mail
+from core.chat_alert import line_ready, load_chat_alert, make_senders, process_chat_alert, refresh_quota, telegram_ready
 from core.mailer import send_email
 from web.mail_config import get_invite_base_url, get_smtp
 from worker.stats import maybe_prune_old_stats, maybe_record_minute_stats
@@ -91,6 +93,7 @@ def run_cycle(detector: OnnxYoloxDetector) -> None:
         _maybe_backup(now)  # NFR-7: สำรองฐานข้อมูลทุกวัน (ไม่ต้องตั้ง cron บนเครื่อง host)
         db.commit()  # แจ้งเตือนของรอบนี้ต้องอยู่ใน DB ก่อนส่งอีเมล
         _maybe_send_alert_mail(db, now)  # อีเมลแจ้งเตือนผู้ดูแล (ตั้งค่าระบบ → อีเมลและลิงก์คำเชิญ)
+        _maybe_send_chat_alert(db, now)  # แจ้งเตือน LINE / Telegram (ตั้งค่าระบบ → LINE / Telegram)
         maybe_prune_old_calib_jobs(db, now)  # FR-29f
         db.commit()
     finally:
@@ -116,6 +119,62 @@ def _maybe_send_alert_mail(db: Session, now: datetime) -> None:
             print(f"[alert-mail] {result}", flush=True)
     except Exception as exc:  # noqa: BLE001
         print(f"[alert-mail] ผิดพลาด: {exc}", flush=True)
+
+
+_last_chat_check: datetime | None = None
+_last_quota_read: datetime | None = None
+QUOTA_READ_EVERY = timedelta(minutes=30)
+
+
+def _maybe_send_chat_alert(db: Session, now: datetime) -> None:
+    """ทุก 1 นาที: ส่งแจ้งเตือน LINE / Telegram · ทุก 30 นาที: อ่านโควตา LINE (ส่งไม่ได้ไม่ทำให้ worker หยุด)"""
+    global _last_chat_check, _last_quota_read
+    if _last_chat_check is not None and (now - _last_chat_check).total_seconds() < 60:
+        return
+    _last_chat_check = now
+    db.commit()  # เก็บผลอีเมลแจ้งเตือนก่อน (ถ้าส่วนนี้ผิดพลาดจะ rollback แค่ของ LINE / Telegram)
+    try:
+        cfg = load_chat_alert(db)
+        if not cfg["enabled"]:
+            return
+        if line_ready(cfg) and (_last_quota_read is None or now - _last_quota_read >= QUOTA_READ_EVERY):
+            _last_quota_read = now
+            try:
+                refresh_quota(db, now)
+                db.commit()
+            except Exception as exc:  # noqa: BLE001
+                print(f"[chat-alert] อ่านโควตา LINE ไม่ได้: {exc}", flush=True)
+        base = get_invite_base_url(db)
+        link = f"{base.rstrip('/')}/admin/alerts" if base else None
+        result = process_chat_alert(db, now, make_senders(cfg), link)
+        db.commit()
+        if result.get("sent") or result.get("errors"):
+            print(f"[chat-alert] {result}", flush=True)
+        if result.get("quota_warning"):
+            _send_quota_warning(db, cfg, result["quota_warning"])
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        print(f"[chat-alert] ผิดพลาด: {exc}", flush=True)
+
+
+def _send_quota_warning(db: Session, cfg: dict, text: str) -> None:
+    """เตือนโควตา LINE ใกล้เต็ม: ส่ง Telegram (ถ้าเปิด) + อีเมลผู้รับคำเตือนโควตา"""
+    if telegram_ready(cfg):
+        try:
+            make_senders(cfg)["telegram"](text)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[chat-alert] ส่งคำเตือนโควตาทาง Telegram ไม่ได้: {exc}", flush=True)
+    if cfg["warn_emails"]:
+        from core.mailer import MailContent
+
+        content = MailContent(subject="⚠️ โควตาข้อความ LINE ใกล้เต็ม - NASLINK Smart Parking", text=text,
+                              html="<pre style='font-family:Tahoma,sans-serif;font-size:14px;'>" + html_escape(text) + "</pre>")
+        smtp = get_smtp(db)
+        for address in cfg["warn_emails"]:
+            try:
+                send_email(smtp, address, content)
+            except Exception as exc:  # noqa: BLE001
+                print(f"[chat-alert] ส่งอีเมลเตือนโควตาไม่ได้: {exc}", flush=True)
 
 
 def _maybe_backup(now: datetime) -> None:
