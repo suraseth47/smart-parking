@@ -210,6 +210,9 @@ class Camera(Base):
     last_error: Mapped[str | None] = mapped_column(String(255), nullable=True)
     frame_w: Mapped[int | None] = mapped_column(Integer, nullable=True)
     frame_h: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # ตรวจจับความเร็ว (worker/speed.py): {"enabled", "points" (4 จุด 0-1), "width_m", "length_m",
+    # "limit_kmh", "interval_min", "clip_s", "fps"} — None = ยังไม่ตั้ง
+    speed_config: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     slots: Mapped[list["Slot"]] = relationship(back_populates="camera")
 
@@ -447,3 +450,44 @@ class SlotProposal(Base):
     )
     decided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class SpeedJob(Base):
+    """งานวัดความเร็ว 1 ครั้ง: คลิปจากกล้อง (วัดเป็นรอบ / กดวัดเอง) หรือไฟล์วิดีโอที่อัปโหลดมาทดสอบ
+
+    status: draft (อัปโหลดแล้ว รอวางกรอบอ้างอิง) → queued → running → done / error
+    """
+
+    __tablename__ = "speed_jobs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    camera_id: Mapped[int | None] = mapped_column(ForeignKey("cameras.id", ondelete="SET NULL"), nullable=True, index=True)
+    source: Mapped[str] = mapped_column(String(10))  # "camera" | "upload"
+    trigger: Mapped[str] = mapped_column(String(10), default="manual")  # "manual" | "auto"
+    file_name: Mapped[str | None] = mapped_column(String(200), nullable=True)  # ชื่อไฟล์ที่ผู้ใช้อัปโหลด (แสดงผลเท่านั้น)
+    status: Mapped[str] = mapped_column(String(10), default="queued", index=True)
+    config: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # สำเนาค่าตอนสั่งวัด (กล้องแก้ภายหลังไม่กระทบผลเดิม)
+    summary: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    frame_w: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    frame_h: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class SpeedEvent(Base):
+    """รถ 1 คันที่วัดความเร็วได้ (ไม่เก็บภาพ / ไม่อ่านป้ายทะเบียน)"""
+
+    __tablename__ = "speed_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("speed_jobs.id", ondelete="CASCADE"), index=True)
+    camera_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    track_no: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(20))  # car | motorcycle | bus | truck
+    speed_kmh: Mapped[float] = mapped_column(Float)
+    direction: Mapped[str] = mapped_column(String(5))  # in = เข้าหากล้อง · out = ออกจากกล้อง
+    over_limit: Mapped[bool] = mapped_column(Boolean, default=False)

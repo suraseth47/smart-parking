@@ -57,6 +57,11 @@ def audit_page(request: Request):
     return templates.TemplateResponse(request, "admin/audit.html")
 
 
+@router.get("/speed")
+def speed_page(request: Request):
+    return templates.TemplateResponse(request, "admin/speed.html")
+
+
 @router.get("/validation")
 def validation_page(request: Request):
     return templates.TemplateResponse(request, "admin/validation.html")

@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b1120">
   <title>ที่จอดรถว่าง - Smart Parking</title>
-  <link rel="stylesheet" href="/static/css/public.css?v=20261110c">
+  <link rel="stylesheet" href="/static/css/public.css?v=20261207a">
+  <script src="/static/js/public_i18n.js?v=20261207a"></script>
   <script defer src="/static/js/vendor/alpine.min.js"></script>
 </head>
 <body>
   <div class="wrap" x-data="publicPage()" x-init="init()">
     <!-- มาจากหลังบ้าน: ปุ่มกลับ (มือถือเปิดในแท็บเดิม) -->
-    <a class="admin-back" href="/admin" x-show="fromAdmin" x-cloak x-text="lang === 'th' ? '← กลับหน้าหลังบ้าน' : '← Back to admin'"></a>
+    <a class="admin-back" href="/admin" x-show="fromAdmin" x-cloak x-text="t('backToAdmin')"></a>
 
     <!-- ===================== รายการสถานที่ (มีหลายแห่ง) ===================== -->
     <div x-show="view === 'sites'" x-cloak>
@@ -20,7 +21,19 @@
           <div class="subtitle" x-text="t('subtitle')"></div>
           <h1 class="site-name" x-text="t('allSites')"></h1>
         </div>
-        <button type="button" class="pill-btn" x-show="show.lang_switch" @click="toggleLang()" x-text="lang === 'th' ? 'EN' : 'ไทย'"></button>
+        <div class="lang-menu" x-show="show.lang_switch" @click.outside="langOpen = false" @keydown.escape.window="langOpen = false">
+          <button type="button" class="pill-btn lang-btn" @click="langOpen = !langOpen" :aria-expanded="langOpen" aria-haspopup="true" :aria-label="t('chooseLang')" :title="t('chooseLang')">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+            <span x-text="currentLangLabel"></span>
+          </button>
+          <div class="lang-list" x-show="langOpen" x-cloak role="menu">
+            <template x-for="l in langs" :key="l.code">
+              <button type="button" class="lang-item" role="menuitemradio" :aria-checked="lang === l.code" :class="lang === l.code && 'is-active'" @click="setLang(l.code)" :lang="l.code">
+                <span x-text="l.label"></span><span class="lang-check" x-show="lang === l.code" aria-hidden="true">✓</span>
+              </button>
+            </template>
+          </div>
+        </div>
       </header>
 
       <div class="sites-tools">
@@ -79,9 +92,21 @@
         </button>
         <div style="flex:1; min-width:0;">
           <div class="subtitle" x-text="t('subtitle')"></div>
-          <h1 class="site-name" x-text="lang === 'th' ? site.name_th : site.name_en">Smart Parking</h1>
+          <h1 class="site-name" x-text="siteName(site)">Smart Parking</h1>
         </div>
-        <button type="button" class="pill-btn" x-show="show.lang_switch" @click="toggleLang()" x-text="lang === 'th' ? 'EN' : 'ไทย'"></button>
+        <div class="lang-menu" x-show="show.lang_switch" @click.outside="langOpen = false" @keydown.escape.window="langOpen = false">
+          <button type="button" class="pill-btn lang-btn" @click="langOpen = !langOpen" :aria-expanded="langOpen" aria-haspopup="true" :aria-label="t('chooseLang')" :title="t('chooseLang')">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+            <span x-text="currentLangLabel"></span>
+          </button>
+          <div class="lang-list" x-show="langOpen" x-cloak role="menu">
+            <template x-for="l in langs" :key="l.code">
+              <button type="button" class="lang-item" role="menuitemradio" :aria-checked="lang === l.code" :class="lang === l.code && 'is-active'" @click="setLang(l.code)" :lang="l.code">
+                <span x-text="l.label"></span><span class="lang-check" x-show="lang === l.code" aria-hidden="true">✓</span>
+              </button>
+            </template>
+          </div>
+        </div>
       </header>
       <div class="site-sub" x-show="site.address || site.opening_hours">
         <div class="muted-sm" x-show="site.address" x-text="site.address"></div>
@@ -381,141 +406,6 @@
 
   <script>window.PUBLIC_DISPLAY = {{ branding().public | tojson }};</script>
   <script>
-    const STRINGS = {
-      th: {
-        subtitle: "ที่จอดรถว่างแบบเรียลไทม์",
-        online: "ออนไลน์",
-        updatedAt: "อัปเดต",
-        never: "-",
-        free: "ว่าง",
-        of: "จาก",
-        freeOf: "ช่องว่าง จาก",
-        slots: "ช่อง",
-        occupied: "มีรถจอด",
-        locked: "สงวน/ล็อก",
-        unknown: "ไม่ทราบ",
-        disabled: "คนพิการ",
-        excludedNote: "ไม่รวมโซน",
-        noData: "ไม่มีข้อมูลขณะนี้ (กล้องขาดการเชื่อมต่อ หรือยังไม่เปิดใช้งาน)",
-        partialData: "บางช่องยังไม่ทราบสถานะ (ไม่นับรวมเป็นช่องว่าง)",
-        zoneFull: "เต็ม",
-        closed: "ปิดชั่วคราว",
-        closedDefault: "โซนนี้ปิดให้บริการชั่วคราว",
-        staleTitle: "ข้อมูลอาจไม่เป็นปัจจุบัน",
-        staleText: "ระบบไม่ได้รับภาพจากกล้องชั่วคราว ข้อมูลล่าสุดเมื่อ",
-        fullTitle: "ที่จอดเต็มแล้ว",
-        fullText: "กรุณารอสักครู่ แล้วลองตรวจสอบอีกครั้ง",
-        fullTryOther: "แนะนำลานจอดที่ยังว่าง",
-        altFrom: "ห่างจากลานนี้ประมาณ",
-        altNav: "แผนที่นำทาง",
-        altNote: "ระยะทางเป็นเส้นตรงโดยประมาณ ระยะขับรถจริงดูได้ในแผนที่นำทาง",
-        availableSlots: "มีช่องจอดรถว่างตำแหน่ง",
-        noAvailableSlots: "ไม่มีช่องว่าง",
-        viewMap: "ดูผังช่องจอด",
-        peakTitle: "ช่วงเวลาที่คนหนาแน่น",
-        peakNote: "เฉลี่ยจากวันเดียวกันย้อนหลัง {w} สัปดาห์ · แท่งสีฟ้าคือชั่วโมงปัจจุบัน",
-        footer1: "ตัวเลขนับโดย AI จากกล้อง อาจคลาดเคลื่อนได้เล็กน้อย",
-        footer2: "ไม่มีการเผยแพร่ภาพจากกล้อง เพื่อความเป็นส่วนตัวของผู้มาใช้บริการ",
-        back: "กลับหน้าภาพรวม",
-        mapOf: "ผังช่องจอด",
-        aisle: "ทางวิ่งรถ",
-        entrance: "ฝั่งทางเข้า",
-        tapHint: "แตะช่องเพื่อดูรายละเอียด",
-        selHint: "สถานะจาก AI อาจคลาดเคลื่อนเล็กน้อย",
-        selHintLocked: "ผู้ดูแลกำหนดให้เป็นช่องสงวน",
-        lblFree: "ว่าง",
-        lblAcc: "ว่าง · ช่องสำหรับคนพิการ",
-        lblEv: "ว่าง · ช่องชาร์จรถไฟฟ้า",
-        lblTaken: "มีรถจอดอยู่",
-        lblLocked: "สงวน/ล็อก ไม่เปิดให้จอด",
-        lblUnknown: "ยังไม่ทราบสถานะ",
-        days: ["วันจันทร์", "วันอังคาร", "วันพุธ", "วันพฤหัสบดี", "วันศุกร์", "วันเสาร์", "วันอาทิตย์"],
-        allSites: "ที่จอดรถทั้งหมด",
-        sitesCount: "{n} สถานที่",
-        freeTotal: "ว่างรวม",
-        viewDetail: "ดูรายละเอียด",
-        navigate: "นำทาง",
-        navigateHere: "นำทางมาที่นี่ (แอปแผนที่)",
-        openHours: "เวลาให้บริการ",
-        backToSites: "กลับไปรายการสถานที่",
-        nearMe: "เรียงตามระยะทางจากฉัน",
-        sortedNear: "เรียงตามระยะทางแล้ว",
-        geoDenied: "ไม่ได้รับอนุญาตให้ใช้ตำแหน่ง จึงเรียงตามลำดับปกติ",
-        km: "กม. จากคุณ",
-        stFree: "ว่าง",
-        stFull: "เต็ม",
-        stClosed: "ปิดชั่วคราว",
-        stStale: "ข้อมูลไม่เป็นปัจจุบัน",
-        stNoData: "ยังไม่มีข้อมูล",
-      },
-      en: {
-        subtitle: "Real-time parking availability",
-        online: "Online",
-        updatedAt: "Updated",
-        never: "-",
-        free: "Free",
-        of: "of",
-        freeOf: "free of",
-        slots: "slots",
-        occupied: "Occupied",
-        locked: "Reserved",
-        unknown: "Unknown",
-        disabled: "Disabled",
-        excludedNote: "Excluding zones",
-        noData: "No data right now (camera offline or not yet in service)",
-        partialData: "Some slots have unknown status (not counted as free)",
-        zoneFull: "Full",
-        closed: "Temporarily closed",
-        closedDefault: "This zone is temporarily closed",
-        staleTitle: "Data may be out of date",
-        staleText: "Camera feed temporarily unavailable. Last update at",
-        fullTitle: "Parking is full",
-        fullText: "Please wait a moment and check again",
-        fullTryOther: "Try these parking sites instead",
-        altFrom: "About",
-        altNav: "Directions",
-        altNote: "Straight-line distance from this site. Open Directions for the driving route.",
-        availableSlots: "Available slots:",
-        noAvailableSlots: "No available slots",
-        viewMap: "View parking map",
-        peakTitle: "Busy times",
-        peakNote: "Average of the same weekday over the last {w} weeks · blue bar is the current hour",
-        footer1: "Counted by AI from cameras; may be slightly inaccurate",
-        footer2: "Camera images are never published, to protect visitors' privacy",
-        back: "Back to overview",
-        mapOf: "Map ·",
-        aisle: "Driveway",
-        entrance: "Entrance side",
-        tapHint: "Tap a slot for details",
-        selHint: "AI status may be slightly inaccurate",
-        selHintLocked: "Set aside by the site staff",
-        lblFree: "Free",
-        lblAcc: "Free · accessible slot",
-        lblEv: "Free · EV charging slot",
-        lblTaken: "Occupied",
-        lblLocked: "Reserved, not open for parking",
-        lblUnknown: "Status unknown",
-        days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
-        allSites: "All parking sites",
-        sitesCount: "{n} sites",
-        freeTotal: "free in total",
-        viewDetail: "View details",
-        navigate: "Directions",
-        navigateHere: "Get directions (maps app)",
-        openHours: "Open",
-        backToSites: "Back to all sites",
-        nearMe: "Sort by distance from me",
-        sortedNear: "Sorted by distance",
-        geoDenied: "Location permission denied; showing the default order",
-        km: "km away",
-        stFree: "Available",
-        stFull: "Full",
-        stClosed: "Temporarily closed",
-        stStale: "Data may be out of date",
-        stNoData: "No data yet",
-      },
-    };
-
     const RING_CIRCUMFERENCE = 2 * Math.PI * 84;
     const ICON_CAR = '<svg class="car" viewBox="0 0 64 30" aria-hidden="true"><use href="#car"/></svg>';
     const ICON_LOCK = '<svg class="icon c-locked" viewBox="0 0 24 24" aria-hidden="true"><use href="#lock"/></svg>';
@@ -529,6 +419,8 @@
     function publicPage() {
       return {
         lang: "th",
+        langs: PUBLIC_LANGS,
+        langOpen: false,
         fromAdmin: false,
         // ส่วนที่แสดง/ซ่อนได้ ตั้งที่หลังบ้าน: ตั้งค่าระบบ → ระบบและการแสดงผล
         show: window.PUBLIC_DISPLAY || {},
@@ -550,7 +442,7 @@
         async init() {
           this.fromAdmin = this._detectFromAdmin();
           this.lang = this.show.lang_switch ? this._resolveLang() : "th";
-          document.documentElement.lang = this.lang;
+          this._applyLang();
           await this.fetchSites();
           this.route();
           window.addEventListener("popstate", () => this.route());
@@ -633,7 +525,8 @@
           }
         },
 
-        siteName(s) { return this.lang === "th" ? s.name_th : s.name_en; },
+        // ชื่อลาน/โซนกรอกได้แค่ไทย + อังกฤษ → ภาษาอื่นใช้ชื่ออังกฤษ (ไม่มีชื่ออังกฤษ ใช้ชื่อไทย)
+        siteName(s) { return this.lang === "th" ? s.name_th : s.name_en || s.name_th; },
 
         siteStatusText(s) {
           if (s.status === "ok") return this.t("stFree") + " " + s.free + " " + this.t("slots");
@@ -676,24 +569,50 @@
         },
 
         t(key) {
-          return STRINGS[this.lang][key] ?? key;
+          return (STRINGS[this.lang] || STRINGS.th)[key] ?? STRINGS.en[key] ?? key;
         },
 
+        // ลำดับ: ?lang= ใน URL → ภาษาที่เคยเลือก (คุกกี้) → ภาษาของมือถือ → ไทย
         _resolveLang() {
-          const params = new URLSearchParams(window.location.search);
-          const fromUrl = params.get("lang");
-          if (fromUrl === "th" || fromUrl === "en") {
-            document.cookie = `lang=${fromUrl}; path=/; max-age=31536000`;
-            return fromUrl;
-          }
-          const match = document.cookie.match(/(^| )lang=(th|en)( |$)/);
-          return match ? match[2] : "th";
+          const fromUrl = new URLSearchParams(window.location.search).get("lang");
+          const match = document.cookie.match(/(?:^|; )lang=([a-z]{2})/);
+          const lang = pickPublicLang(fromUrl, match ? match[1] : null, navigator.languages || [navigator.language]);
+          if (fromUrl === lang) this._saveLang(lang);
+          return lang;
         },
 
-        toggleLang() {
-          this.lang = this.lang === "th" ? "en" : "th";
+        _saveLang(code) {
+          document.cookie = `lang=${code}; path=/; max-age=31536000; samesite=lax`;
+        },
+
+        _applyLang() {
           document.documentElement.lang = this.lang;
-          document.cookie = `lang=${this.lang}; path=/; max-age=31536000`;
+          document.title = this.t("pageTitle");
+        },
+
+        get currentLangLabel() {
+          const l = PUBLIC_LANGS.find((x) => x.code === this.lang);
+          return l ? l.label : "ไทย";
+        },
+
+        get locale() {
+          const l = PUBLIC_LANGS.find((x) => x.code === this.lang);
+          return l ? l.locale : "th-TH";
+        },
+
+        // กดเลือกภาษาในเมนู → จำไว้ และลบ ?lang= ออกจาก URL (ไม่ให้โหลดหน้าใหม่แล้วเด้งกลับภาษาเดิม)
+        setLang(code) {
+          if (!PUBLIC_LANGS.some((l) => l.code === code)) return;
+          this.lang = code;
+          this.langOpen = false;
+          this._saveLang(code);
+          this._applyLang();
+          const params = new URLSearchParams(location.search);
+          if (params.has("lang")) {
+            params.delete("lang");
+            const query = params.toString();
+            history.replaceState(null, "", location.pathname + (query ? "?" + query : "") + location.hash);
+          }
         },
 
         async fetchSummary() {
@@ -726,7 +645,7 @@
         },
 
         zoneName(zone) {
-          return this.lang === "th" ? zone.name_th : zone.name_en;
+          return this.lang === "th" ? zone.name_th : zone.name_en || zone.name_th;
         },
 
         // ---------- ยอดรวม ----------
@@ -773,7 +692,7 @@
         altDistText(a) {
           const km = this.altKm(a);
           if (km === null) return "";
-          const text = km < 1 ? (Math.round(km * 1000 / 10) * 10) + (this.lang === "th" ? " เมตร" : " m") : km.toFixed(1) + (this.lang === "th" ? " กม." : " km");
+          const text = km < 1 ? (Math.round(km * 1000 / 10) * 10) + " " + this.t("unitM") : km.toFixed(1) + " " + this.t("unitKm");
           return this.t("altFrom") + " " + text;
         },
 
@@ -931,11 +850,11 @@
         get formattedUpdatedAt() {
           if (!this.updatedAt) return this.t("never");
           const d = new Date(this.updatedAt + "Z");
-          const locale = this.lang === "th" ? "th-TH" : "en-GB";
-          const time = d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+          const locale = this.locale;
+          const time = d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hour12: false });
           // ข้อมูลค้างข้ามวัน ต้องบอกวันที่ด้วย ไม่งั้นประชาชนเข้าใจผิดว่าเป็นข้อมูลวันนี้
-          if (d.toDateString() === new Date().toDateString()) return time + (this.lang === "th" ? " น." : "");
-          return d.toLocaleDateString(locale, { day: "numeric", month: "short" }) + " " + time + (this.lang === "th" ? " น." : "");
+          if (d.toDateString() === new Date().toDateString()) return time + this.t("timeSuffix");
+          return d.toLocaleDateString(locale, { day: "numeric", month: "short" }) + " " + time + this.t("timeSuffix");
         },
       };
     }

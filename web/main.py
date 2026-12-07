@@ -24,6 +24,7 @@ from web.routers import (
     reports,
     settings,
     slots,
+    speed,
     users,
     validation,
     zones,
@@ -45,6 +46,7 @@ app.include_router(reports.router)
 app.include_router(audit.router)
 app.include_router(export.router)
 app.include_router(validation.router)
+app.include_router(speed.router)
 app.include_router(calibration.router)
 app.include_router(settings.router)
 app.include_router(chat_alert.router)

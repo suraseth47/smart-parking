@@ -99,7 +99,7 @@ for i in $(seq 1 30); do
   sleep 3
 done
 [[ "$code" == 200 ]] && ok "หน้าเว็บตอบปกติ" || { warn "หน้าเว็บยังไม่ตอบ — ดู: docker compose logs --tail 50 web"; FAIL=1; }
-for s in web worker caddy; do
+for s in web worker speed caddy; do
   if [[ -n "$($DOCKER compose ps --status running -q "$s" 2>/dev/null)" ]]; then ok "บริการ $s ทำงาน"
   else warn "บริการ $s ไม่ทำงาน — ดู: docker compose logs --tail 50 $s"; FAIL=1; fi
 done

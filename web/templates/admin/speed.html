@@ -1,0 +1,413 @@
+{% extends "admin/base.html" %}
+{% from "admin/_stepbar.html" import stepbar %}
+{% block title %}ตรวจจับความเร็ว{% endblock %}
+{% block content %}
+<div x-data="speedPage()" x-init="init()">
+  <div class="card" x-show="forbidden" style="margin-bottom:1rem;">
+    <p style="margin:0;">บัญชีนี้ไม่มีสิทธิ์ใช้เมนูตรวจจับความเร็ว ติดต่อผู้ดูแลระบบ</p>
+  </div>
+
+  <template x-if="ready && !forbidden">
+  <div>
+    <div class="card" style="margin-bottom:1rem;">
+      <h2 style="margin:0 0 0.25rem;">ตรวจจับความเร็ว</h2>
+      <p class="muted" style="margin:0; font-size:0.88rem;">
+        วัดความเร็วรถจากวิดีโอกล้อง: วางกรอบอ้างอิงบนถนน + ระยะจริง แล้ว AI ติดตามรถทีละคัน (รถยนต์ · จักรยานยนต์ · รถบัส · รถบรรทุก)
+      </p>
+      <p class="notice warn" style="margin:0.6rem 0 0;">
+        ⚠ เป็น<b>ค่าประมาณ</b>สำหรับสถิติจราจร ไม่ใช่เครื่องวัดความเร็วตามกฎหมาย (ใช้ออกใบสั่งไม่ได้) · ไม่อ่านป้ายทะเบียน ไม่เก็บภาพรายคัน
+      </p>
+    </div>
+
+    {{ stepbar("['เลือกแหล่งภาพ', 'วางกรอบอ้างอิง 4 จุด', 'วิเคราะห์', 'ดูผล']", "stepIndex", "stepHint") }}
+
+    <p class="notice warn" x-show="pageError" x-text="pageError" style="margin:0 0 1rem;"></p>
+
+    <!-- ① แหล่งภาพ -->
+    <div class="card" style="margin-bottom:1rem;">
+      <h3 style="margin:0 0 0.6rem;">① แหล่งภาพ</h3>
+      <div class="tab-bar" role="tablist">
+        <button type="button" role="tab" :class="mode === 'camera' && 'active'" @click="setMode('camera')">กล้องในระบบ</button>
+        <button type="button" role="tab" :class="mode === 'upload' && 'active'" @click="setMode('upload')">ไฟล์วิดีโอทดสอบ</button>
+      </div>
+      <div class="toolbar" x-show="mode === 'camera'" style="margin:0;">
+        <select x-model.number="cameraId" @change="pickCamera()" style="min-width:240px;">
+          <option value="">— เลือกกล้อง —</option>
+          <template x-for="c in cameras" :key="c.id">
+            <option :value="c.id" x-text="c.name + (c.config && c.config.enabled ? ' · วัดเป็นรอบ' : '')"></option>
+          </template>
+        </select>
+        <button type="button" class="btn-secondary" @click="refreshFrame()" :disabled="!cameraId || busy">ดึงภาพใหม่จากกล้อง</button>
+        <span class="hint" x-show="cameraId">ใช้กล้องมุมคงที่ (ไม่หมุน) มองเห็นถนนเป็นช่วงยาว</span>
+      </div>
+      <div class="toolbar" x-show="mode === 'upload'" style="margin:0;">
+        <input type="file" accept="video/*,.mp4,.avi,.mov,.mkv,.m4v,.ts" x-ref="file" @change="upload()" :disabled="busy" style="max-width:340px;">
+        <span class="hint" x-text="uploadMsg || 'ไฟล์ไม่เกิน 300 MB · วิเคราะห์ 2 นาทีแรก · ไฟล์ลบอัตโนมัติหลัง 7 วัน'"></span>
+      </div>
+    </div>
+
+    <!-- ② กรอบอ้างอิง -->
+    <div class="card" style="margin-bottom:1rem;" x-show="frameUrl">
+      <h3 style="margin:0 0 0.3rem;">② วางกรอบอ้างอิงบนถนน</h3>
+      <p class="hint" style="margin:0 0 0.6rem;">คลิก 4 มุมของสี่เหลี่ยมบนพื้นถนนตามลำดับ <b>① ซ้ายบน → ② ขวาบน → ③ ขวาล่าง → ④ ซ้ายล่าง</b> · ลากจุดเพื่อปรับ ·
+        แนะนำวางตามเส้นแบ่งช่องจราจร / ขอบทาง ที่รู้ระยะจริง</p>
+      <p class="notice warn" x-show="frameError" x-text="frameError" style="margin:0 0 0.6rem;"></p>
+      <div class="speed-editor">
+        <div class="speed-canvas" x-ref="canvas" @pointerdown="addPoint($event)">
+          <img :src="frameUrl" alt="ภาพสำหรับวางกรอบอ้างอิง" draggable="false" @load="imgReady = true; frameError = ''"
+               @error="imgReady = false; frameError = 'โหลดภาพจากกล้องไม่ได้ — ตรวจการเชื่อมต่อกล้อง แล้วกด &quot;ดึงภาพใหม่จากกล้อง&quot;'">
+          <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+            <polygon x-show="points.length >= 3" :points="points.map((p) => (p[0] * 1000) + ',' + (p[1] * 1000)).join(' ')"
+                     fill="rgba(255,200,0,0.18)" stroke="#ffc800" stroke-width="3" vector-effect="non-scaling-stroke"/>
+            <polyline x-show="points.length === 2" :points="points.map((p) => (p[0] * 1000) + ',' + (p[1] * 1000)).join(' ')"
+                      fill="none" stroke="#ffc800" stroke-width="3" vector-effect="non-scaling-stroke"/>
+          </svg>
+          <template x-for="(p, i) in points" :key="i">
+            <span class="speed-handle" :style="'left:' + (p[0] * 100) + '%;top:' + (p[1] * 100) + '%'"
+                  @pointerdown.stop="startDrag($event, i)" x-text="i + 1"></span>
+          </template>
+          <span class="speed-edge" x-show="points.length >= 2" :style="edgeStyle(0, 1)" x-text="'กว้าง ' + form.width_m + ' ม.'"></span>
+          <span class="speed-edge" x-show="points.length >= 3" :style="edgeStyle(1, 2)" x-text="'ยาว ' + form.length_m + ' ม.'"></span>
+        </div>
+        <div class="speed-form">
+          <label>ความกว้างจริง ซ้าย ↔ ขวา (เมตร)
+            <input type="number" step="0.1" min="0.5" max="100" x-model.number="form.width_m">
+          </label>
+          <p class="hint">เช่น 2 ช่องจราจร × 3.5 ม. = 7 ม.</p>
+          <label>ความยาวจริง บน ↔ ล่าง ตามแนวถนน (เมตร)
+            <input type="number" step="0.5" min="1" max="300" x-model.number="form.length_m">
+          </label>
+          <p class="hint">วัดด้วย Google Maps (คลิกขวา → วัดระยะทาง) หรือวัดหน้างาน · ยิ่งแม่น ความเร็วยิ่งแม่น</p>
+          <label>ความเร็วที่กำหนด (km/h)
+            <input type="number" min="5" max="200" x-model.number="form.limit_kmh">
+          </label>
+          <label>ภาพต่อวินาทีที่วิเคราะห์
+            <select x-model.number="form.fps">
+              <option value="5">5 (เร็ว ใช้ CPU น้อย)</option>
+              <option value="8">8 (แนะนำ)</option>
+              <option value="12">12 (รถเร็ว / ใกล้กล้อง)</option>
+            </select>
+          </label>
+          <template x-if="mode === 'camera'">
+            <div>
+              <label>ความยาวคลิปต่อครั้ง (วินาที)
+                <input type="number" min="3" max="30" x-model.number="form.clip_s">
+              </label>
+              <label class="check-row" style="display:flex; gap:0.5rem; align-items:center; margin-top:0.5rem;">
+                <input type="checkbox" x-model="form.enabled" style="width:auto;"> วัดเป็นรอบอัตโนมัติ ทุก
+                <input type="number" min="5" max="1440" x-model.number="form.interval_min" style="width:80px;"> นาที
+              </label>
+            </div>
+          </template>
+          <div class="toolbar" style="margin:0.8rem 0 0;">
+            <button type="button" class="btn-secondary" @click="points = []" :disabled="!points.length">ล้างจุด</button>
+            <template x-if="mode === 'camera'">
+              <span style="display:contents;">
+                <button type="button" class="btn-secondary" @click="saveCamera()" :disabled="busy || points.length !== 4">บันทึก</button>
+                <button type="button" :class="points.length === 4 && !runningJob && 'btn-next'" @click="runCamera()" :disabled="busy || points.length !== 4">วัดตอนนี้</button>
+              </span>
+            </template>
+            <template x-if="mode === 'upload'">
+              <button type="button" :class="points.length === 4 && !runningJob && 'btn-next'" @click="runUpload()" :disabled="busy || points.length !== 4 || !uploadJob">เริ่มวิเคราะห์</button>
+            </template>
+          </div>
+          <p class="hint" x-text="saveMsg"></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ③④ ผลลัพธ์ -->
+    <div class="card" style="margin-bottom:1rem;" x-show="job">
+      <template x-if="job">
+      <div>
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:0.5rem; align-items:baseline;">
+          <h3 style="margin:0;" x-text="'ผลการวัด #' + job.id + ' · ' + sourceName(job)"></h3>
+          <span class="hint" x-text="fmt(job.created_at)"></span>
+        </div>
+        <p class="notice" :class="job.status === 'error' ? 'warn' : ''" x-show="job.status !== 'done'" style="margin:0.6rem 0 0;"
+           x-text="statusText(job)"></p>
+        <template x-if="job.status === 'done' && job.summary">
+          <div>
+            <div class="speed-tiles">
+              <div class="speed-tile"><span>จำนวนรถ</span><b x-text="job.summary.count"></b></div>
+              <div class="speed-tile"><span>เฉลี่ย</span><b x-text="num(job.summary.avg_kmh) + ' km/h'"></b></div>
+              <div class="speed-tile" title="85% ของรถขับไม่เกินค่านี้ (ใช้กำหนดความเร็วจำกัดของถนน)"><span>P85</span><b x-text="num(job.summary.p85_kmh) + ' km/h'"></b></div>
+              <div class="speed-tile"><span>สูงสุด</span><b x-text="num(job.summary.max_kmh) + ' km/h'"></b></div>
+              <div class="speed-tile" :class="job.summary.over_limit && 'is-bad'"><span x-text="'เกิน ' + job.summary.limit_kmh + ' km/h'"></span><b x-text="job.summary.over_limit + ' คัน'"></b></div>
+            </div>
+            <p class="hint" style="margin:0.2rem 0 0.6rem;">
+              <span x-text="kindText(job.summary.by_kind)"></span> ·
+              <span x-text="'เข้าหากล้อง ' + job.summary.dir_in + ' · ออกจากกล้อง ' + job.summary.dir_out"></span> ·
+              <span x-text="'คลิป ' + job.summary.duration_s + ' วิ · ' + job.summary.frames + ' ภาพ · AI ' + job.summary.infer_ms + ' ms/ภาพ'"></span>
+            </p>
+            <div class="speed-result">
+              <img :src="job.image_url + '?t=' + encodeURIComponent(job.finished_at)" alt="ภาพผลพร้อมป้ายความเร็ว" x-show="job.image_url">
+              <div class="speed-events">
+                <table class="data-table">
+                  <thead><tr><th>#</th><th>ประเภท</th><th>ความเร็ว</th><th>ทิศทาง</th><th>เวลา</th></tr></thead>
+                  <tbody>
+                    <template x-for="e in job.events || []" :key="e.track_no">
+                      <tr>
+                        <td x-text="e.track_no"></td>
+                        <td x-text="kindLabel(e.kind)"></td>
+                        <td :style="e.over_limit ? 'color:var(--color-danger); font-weight:700;' : 'font-weight:600;'" x-text="e.speed_kmh.toFixed(1) + ' km/h'"></td>
+                        <td x-text="e.direction === 'in' ? 'เข้าหากล้อง' : 'ออกจากกล้อง'"></td>
+                        <td x-text="time(e.at)"></td>
+                      </tr>
+                    </template>
+                    <tr x-show="!(job.events || []).length"><td colspan="5" class="muted">ไม่พบรถที่วัดความเร็วได้ — ตรวจว่ารถวิ่งผ่านกรอบอ้างอิง และกรอบไม่เล็กเกินไป</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+      </template>
+    </div>
+
+    <!-- ประวัติ -->
+    <div class="card">
+      <h3 style="margin:0 0 0.6rem;">ประวัติการวัด (30 ครั้งล่าสุด)</h3>
+      <p class="muted" x-show="!jobs.length" style="margin:0;">ยังไม่มีการวัด</p>
+      <div class="table-scroll" x-show="jobs.length">
+        <table class="data-table stack-table">
+          <thead><tr><th>#</th><th>เวลา</th><th>แหล่งภาพ</th><th>สถานะ</th><th>จำนวนรถ</th><th>เฉลี่ย</th><th>P85</th><th>เกินกำหนด</th><th></th></tr></thead>
+          <tbody>
+            <template x-for="j in jobs" :key="j.id">
+              <tr :class="job && job.id === j.id && 'row-selected'">
+                <td data-label="#" x-text="j.id"></td>
+                <td data-label="เวลา" x-text="fmt(j.created_at)"></td>
+                <td data-label="แหล่งภาพ" x-text="sourceName(j) + (j.trigger === 'auto' ? ' (รอบอัตโนมัติ)' : '')"></td>
+                <td data-label="สถานะ" x-text="statusShort(j)"></td>
+                <td data-label="จำนวนรถ" x-text="j.summary ? j.summary.count : '-'"></td>
+                <td data-label="เฉลี่ย" x-text="j.summary ? num(j.summary.avg_kmh) : '-'"></td>
+                <td data-label="P85" x-text="j.summary ? num(j.summary.p85_kmh) : '-'"></td>
+                <td data-label="เกินกำหนด" x-text="j.summary ? j.summary.over_limit : '-'"></td>
+                <td class="cell-actions">
+                  <button type="button" class="btn-secondary" @click="openJob(j.id)">ดูผล</button>
+                  <button type="button" class="btn-secondary" @click="removeJob(j)" :disabled="j.status === 'running'">ลบ</button>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  </template>
+</div>
+
+<style>
+  .speed-editor { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 1rem; align-items: start; }
+  .speed-canvas { position: relative; user-select: none; touch-action: none; cursor: crosshair; border-radius: 10px; overflow: hidden; background: #111; }
+  .speed-canvas img { display: block; width: 100%; height: auto; pointer-events: none; }
+  .speed-canvas svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .speed-handle { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; background: #ffc800; color: #222;
+    font: 700 13px/26px sans-serif; text-align: center; box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(0,0,0,.5); cursor: grab; touch-action: none; }
+  .speed-edge { position: absolute; transform: translate(-50%, -50%); background: rgba(0,0,0,.7); color: #fff; font-size: 12px; padding: 1px 6px; border-radius: 6px; pointer-events: none; white-space: nowrap; }
+  .speed-form label { display: block; font-size: 0.88rem; font-weight: 600; margin-top: 0.5rem; }
+  .speed-form input, .speed-form select { margin-top: 0.2rem; }
+  .speed-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 0.6rem; margin: 0.8rem 0 0.4rem; }
+  .speed-tile { border: 1px solid var(--color-border); border-radius: 10px; padding: 0.45rem 0.7rem; }
+  .speed-tile span { display: block; font-size: 0.8rem; color: var(--color-muted); }
+  .speed-tile b { font-size: 1.35rem; color: var(--color-primary); font-variant-numeric: tabular-nums; }
+  .speed-tile.is-bad b { color: var(--color-danger); }
+  .speed-result { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+  .speed-events { max-height: 440px; overflow: auto; border: 1px solid var(--color-border); border-radius: 10px; }
+  .speed-events td, .speed-events th { white-space: nowrap; }
+  .speed-events .data-table th { position: sticky; top: 0 !important; z-index: 1; }
+  .speed-result img { width: 100%; border-radius: 10px; border: 1px solid var(--color-border); }
+  .row-selected td { background: #eef4ff; }
+  @media (max-width: 900px) {
+    .speed-editor, .speed-result { grid-template-columns: 1fr; }
+  }
+</style>
+
+<script>
+  function speedPage() {
+    const asDate = (iso) => new Date(String(iso).endsWith("Z") ? iso : iso + "Z");
+    const KINDS = { car: "รถยนต์", motorcycle: "จักรยานยนต์", bus: "รถบัส", truck: "รถบรรทุก" };
+    return {
+      ready: false, forbidden: false, busy: false, pageError: "", saveMsg: "", uploadMsg: "",
+      mode: "camera", cameras: [], jobs: [], defaults: {}, cameraId: "", uploadJob: null, job: null,
+      frameUrl: "", imgReady: false, frameError: "", points: [], dragIndex: null,
+      form: { width_m: 7, length_m: 20, limit_kmh: 60, fps: 8, clip_s: 8, enabled: false, interval_min: 15 },
+
+      async init() {
+        const user = await requireAuth();
+        if (!user) return;
+        this.forbidden = user.role !== "admin" && !(user.permissions || []).includes("speed");
+        this.ready = true;
+        if (this.forbidden) return;
+        await this.load();
+        window.addEventListener("pointermove", (e) => this.onDrag(e));
+        window.addEventListener("pointerup", () => { this.dragIndex = null; });
+        setInterval(() => { if (this.runningJob) this.poll(); }, 3000);
+      },
+
+      async load() {
+        try {
+          const data = await apiJson("/api/admin/speed/overview");
+          this.cameras = data.cameras; this.jobs = data.jobs; this.defaults = data.defaults;
+        } catch (e) { this.pageError = e.message; }
+      },
+
+      async poll() {
+        await this.load();
+        if (this.job) await this.openJob(this.job.id, false);
+      },
+
+      get runningJob() { return this.jobs.some((j) => j.status === "queued" || j.status === "running"); },
+
+      // ---------- ขั้นตอน ----------
+      get stepIndex() {
+        if (!this.frameUrl) return 0;
+        if (this.points.length < 4) return 1;
+        if (!this.job || this.job.status === "queued" || this.job.status === "running" || this.job.status === "draft") return 2;
+        return 4;
+      },
+      get stepHint() {
+        if (!this.frameUrl) return this.mode === "camera" ? "เลือกกล้องจากรายการ" : "เลือกไฟล์วิดีโอที่ถ่ายถนน (มุมคงที่)";
+        if (this.points.length < 4) return `คลิกบนภาพให้ครบ 4 จุด (วางแล้ว ${this.points.length}/4) แล้วใส่ระยะจริง`;
+        if (this.job && (this.job.status === "queued" || this.job.status === "running")) return "กำลังวิเคราะห์… หน้านี้อัปเดตเองทุก 3 วินาที";
+        if (this.job && this.job.status === "done") return "วัดเสร็จแล้ว — ดูผลด้านล่าง ปรับกรอบแล้ววัดใหม่ได้";
+        return this.mode === "camera" ? 'กด "วัดตอนนี้" (หรือ "บันทึก" เพื่อเปิดวัดเป็นรอบ)' : 'กด "เริ่มวิเคราะห์"';
+      },
+
+      setMode(mode) {
+        this.mode = mode; this.points = []; this.frameUrl = ""; this.saveMsg = ""; this.job = null;
+        if (mode === "camera" && this.cameraId) this.pickCamera();
+        if (mode === "upload" && this.uploadJob) this.useUploadJob(this.uploadJob);
+      },
+
+      pickCamera() {
+        const cam = this.cameras.find((c) => c.id === this.cameraId);
+        this.job = null; this.saveMsg = "";
+        if (!cam) { this.frameUrl = ""; return; }
+        const cfg = cam.config || this.defaults;
+        this.form = { ...this.form, ...cfg };
+        this.points = (cfg.points || []).map((p) => [...p]);
+        this.frameUrl = cam.snapshot_url + "?t=" + Date.now();
+        const last = this.jobs.find((j) => j.camera_id === cam.id);
+        if (last) this.openJob(last.id);
+      },
+
+      refreshFrame() {
+        const cam = this.cameras.find((c) => c.id === this.cameraId);
+        if (cam) this.frameUrl = cam.snapshot_url + "?fresh=1&t=" + Date.now();
+      },
+
+      useUploadJob(j) {
+        this.uploadJob = j;
+        this.frameUrl = j.first_frame_url + "&t=" + Date.now();
+        if (j.config) { this.form = { ...this.form, ...j.config }; this.points = j.config.points.map((p) => [...p]); }
+      },
+
+      async upload() {
+        const file = this.$refs.file.files[0];
+        if (!file) return;
+        this.busy = true; this.uploadMsg = `กำลังอัปโหลด ${file.name} (${(file.size / 1048576).toFixed(1)} MB)…`; this.pageError = "";
+        try {
+          const fd = new FormData(); fd.append("file", file);
+          const j = await apiJson("/api/admin/speed/upload", { method: "POST", body: fd });
+          this.points = []; this.job = null;
+          this.useUploadJob(j);
+          this.uploadMsg = `อัปโหลดแล้ว: ${file.name} · ขนาดภาพ ${j.frame_w}×${j.frame_h}`;
+          await this.load();
+        } catch (e) { this.uploadMsg = ""; this.pageError = e.message; }
+        this.busy = false; this.$refs.file.value = "";
+      },
+
+      // ---------- วางจุด ----------
+      _norm(e) {
+        const r = this.$refs.canvas.getBoundingClientRect();
+        return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))];
+      },
+      addPoint(e) {
+        if (this.points.length >= 4 || !this.imgReady) return;
+        this.points.push(this._norm(e).map((v) => +v.toFixed(4)));
+      },
+      startDrag(e, i) { this.dragIndex = i; e.target.setPointerCapture && e.target.setPointerCapture(e.pointerId); },
+      onDrag(e) {
+        if (this.dragIndex === null) return;
+        this.points[this.dragIndex] = this._norm(e).map((v) => +v.toFixed(4));
+      },
+      edgeStyle(a, b) {
+        const p = this.points[a], q = this.points[b];
+        if (!p || !q) return "display:none";
+        return `left:${(p[0] + q[0]) * 50}%;top:${(p[1] + q[1]) * 50}%`;
+      },
+
+      payload() { return { ...this.form, points: this.points }; },
+
+      // ---------- สั่งงาน ----------
+      async saveCamera() {
+        this.busy = true; this.saveMsg = "";
+        try {
+          await apiJson(`/api/admin/speed/cameras/${this.cameraId}`, { method: "PUT", body: JSON.stringify(this.payload()) });
+          this.saveMsg = this.form.enabled ? `บันทึกแล้ว · วัดอัตโนมัติทุก ${this.form.interval_min} นาที` : "บันทึกแล้ว";
+          await this.load();
+        } catch (e) { this.saveMsg = e.message; }
+        this.busy = false;
+      },
+      async runCamera() {
+        this.busy = true; this.saveMsg = "";
+        try {
+          await apiJson(`/api/admin/speed/cameras/${this.cameraId}`, { method: "PUT", body: JSON.stringify(this.payload()) });
+          const j = await apiJson(`/api/admin/speed/cameras/${this.cameraId}/run`, { method: "POST" });
+          this.saveMsg = `เข้าคิวแล้ว — ดึงคลิป ${this.form.clip_s} วินาทีแล้ววิเคราะห์`;
+          await this.load(); await this.openJob(j.id);
+        } catch (e) {
+          this.saveMsg = e.message;
+          if (e.status === 409) {  // มีงานรอบอัตโนมัติค้างอยู่ → เปิดงานนั้นให้ดูแทน
+            await this.load();
+            const pending = this.jobs.find((x) => x.camera_id === this.cameraId);
+            if (pending) await this.openJob(pending.id);
+          }
+        }
+        this.busy = false;
+      },
+      async runUpload() {
+        this.busy = true; this.saveMsg = "";
+        try {
+          const j = await apiJson(`/api/admin/speed/jobs/${this.uploadJob.id}/run`, { method: "PUT", body: JSON.stringify(this.payload()) });
+          this.uploadJob = j; this.saveMsg = "เข้าคิววิเคราะห์แล้ว";
+          await this.load(); await this.openJob(j.id);
+        } catch (e) { this.saveMsg = e.message; }
+        this.busy = false;
+      },
+      async openJob(id, scroll = true) {
+        try {
+          this.job = await apiJson(`/api/admin/speed/jobs/${id}`);
+          if (scroll === true && this.job.source === "upload" && this.mode === "upload" && (!this.uploadJob || this.uploadJob.id !== id)) this.useUploadJob(this.job);
+        } catch (e) { this.pageError = e.message; }
+      },
+      async removeJob(j) {
+        if (!confirm(`ลบผลการวัด #${j.id}? (ลบภาพและรายการรถของครั้งนี้ ย้อนกลับไม่ได้)`)) return;
+        try {
+          await apiFetch(`/api/admin/speed/jobs/${j.id}`, { method: "DELETE" });
+          if (this.job && this.job.id === j.id) this.job = null;
+          if (this.uploadJob && this.uploadJob.id === j.id) { this.uploadJob = null; if (this.mode === "upload") { this.frameUrl = ""; this.points = []; } }
+          await this.load();
+        } catch (e) { this.pageError = e.message; }
+      },
+
+      // ---------- แสดงผล ----------
+      sourceName(j) { return j.source === "upload" ? "ไฟล์ " + (j.file_name || "") : (j.camera_name || "กล้อง #" + j.camera_id); },
+      statusShort(j) { return { draft: "รอวางกรอบ", queued: "รอคิว", running: "กำลังวิเคราะห์", done: "เสร็จ", error: "ผิดพลาด" }[j.status] || j.status; },
+      statusText(j) {
+        if (j.status === "error") return "วัดไม่สำเร็จ: " + (j.error || "");
+        if (j.status === "draft") return "อัปโหลดแล้ว — วางกรอบอ้างอิงแล้วกด \"เริ่มวิเคราะห์\"";
+        if (j.status === "queued") return "⏳ รอคิววิเคราะห์…";
+        return "⏳ กำลังดึงภาพและวิเคราะห์ (กล้องใช้เวลาประมาณความยาวคลิป + 10–40 วินาที)…";
+      },
+      kindLabel(k) { return KINDS[k] || k; },
+      kindText(by) { return Object.entries(by || {}).filter(([, n]) => n).map(([k, n]) => `${KINDS[k] || k} ${n}`).join(" · ") || "ไม่มีรถ"; },
+      num(v) { return v === null || v === undefined ? "-" : Number(v).toFixed(1); },
+      fmt(iso) { return iso ? asDate(iso).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Bangkok" }) : "-"; },
+      time(iso) { return iso ? asDate(iso).toLocaleTimeString("th-TH", { timeZone: "Asia/Bangkok" }) : "-"; },
+    };
+  }
+</script>
+{% endblock %}

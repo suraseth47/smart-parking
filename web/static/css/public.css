@@ -472,3 +472,16 @@ h1, h2 { margin: 0; }
 .alt-nav .icon { width: 20px; height: 20px; }
 .alt-nav:hover, .alt-nav:focus-visible { background: rgba(96, 165, 250, 0.25); }
 .alt-note { font-size: 0.75rem; color: var(--muted); }
+
+/* เมนูเลือกภาษา (ไทย / English / 中文 / Русский / 한국어 / 日本語) — ปุ่ม 🌐 มุมขวาบน กดแล้วกางรายการ */
+.lang-menu { position: relative; flex: 0 0 auto; }
+.lang-btn { display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; white-space: nowrap; }
+.lang-btn .icon { width: 18px; height: 18px; }
+.lang-list { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; min-width: 168px; padding: 6px;
+  display: flex; flex-direction: column; gap: 2px; border-radius: 14px; background: var(--surface);
+  border: 1px solid var(--border); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45); }
+.lang-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 12px;
+  border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; font-size: 1rem; text-align: left; cursor: pointer; }
+.lang-item:hover, .lang-item:focus-visible { background: var(--surface-2); }
+.lang-item.is-active { color: var(--now); font-weight: 700; }
+.lang-check { color: var(--now); }

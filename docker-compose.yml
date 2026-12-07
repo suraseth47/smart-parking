@@ -55,6 +55,19 @@ services:
       - ./data:/app/data
       - ./models:/app/models:ro
 
+  speed:
+    build: .
+    # ตรวจจับความเร็ว (worker/speed_main.py) แยกจาก worker หลัก — nice 10 = ให้งานตรวจช่องจอดได้ CPU ก่อน
+    restart: unless-stopped
+    command: sh -c "python scripts/migrate.py && nice -n 10 python -m worker.speed_main"
+    env_file:
+      - .env
+    environment:
+      - TZ=${TZ:-Asia/Bangkok}
+    volumes:
+      - ./data:/app/data
+      - ./models:/app/models:ro
+
 volumes:
   caddy_data:
   caddy_config:

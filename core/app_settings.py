@@ -19,7 +19,7 @@ HEALTH_SETTING_KEY = "health"
 
 # สวิตช์หน้าสาธารณะ: key -> ค่าเริ่มต้น
 PUBLIC_TOGGLES = {
-    "lang_switch": True,     # ปุ่มสลับภาษา ไทย/EN
+    "lang_switch": True,     # ปุ่มเลือกภาษา (th/en/zh/ru/ko/ja)
     "directions": True,      # ปุ่มนำทาง Google Maps
     "nearby_sort": True,     # ปุ่มเรียงสถานที่ใกล้ฉัน
     "free_list": True,       # รายการรหัสช่องที่ว่าง
